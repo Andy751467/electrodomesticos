@@ -45,6 +45,7 @@ class _ProductosCrudPageState extends State<ProductosCrudPage> {
   String? error;
   String filtro = 'todos';
   String orden = 'recientes';
+  bool vistaTabla = true;
 
   @override
   void initState() {
@@ -560,6 +561,135 @@ class _ProductosCrudPageState extends State<ProductosCrudPage> {
     );
   }
 
+  Widget tablaProductos(List<Map<String, dynamic>> filtrados) {
+    // El total de esta tabla corresponde a las filas visibles tras filtrar.
+    // Se mantiene separado del stock disponible de productos activos.
+    final totalVisible = filtrados.fold<int>(
+      0, (suma, p) => suma + numero(p['stock']),
+    );
+    const titulo = TextStyle(fontWeight: FontWeight.w800);
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: _borde),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text('Inventario de productos', style: TextStyle(
+              fontSize: 17, fontWeight: FontWeight.w800,
+            )),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 9),
+            child: Text(
+              'Desliza la tabla a los lados para ver todos los datos.',
+              style: TextStyle(color: _gris, fontSize: 12),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columnSpacing: 19,
+              horizontalMargin: 16,
+              headingRowColor: const WidgetStatePropertyAll(
+                Color(0xFFF4F5F7),
+              ),
+              dataRowMinHeight: 54,
+              dataRowMaxHeight: 72,
+              columns: const [
+                DataColumn(label: Text('Producto', style: titulo)),
+                DataColumn(label: Text('Código SKU', style: titulo)),
+                DataColumn(label: Text('Categoría', style: titulo)),
+                DataColumn(label: Text('Precio', style: titulo), numeric: true),
+                DataColumn(label: Text('Stock', style: titulo), numeric: true),
+                DataColumn(label: Text('Stock mínimo', style: titulo), numeric: true),
+                DataColumn(label: Text('Estado', style: titulo)),
+                DataColumn(label: Text('Acciones', style: titulo)),
+              ],
+              rows: [
+                for (final p in filtrados)
+                  DataRow(cells: [
+                    DataCell(SizedBox(
+                      width: 185,
+                      child: Text(texto(p['nombre'], 'Producto'),
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                    )),
+                    DataCell(Text(texto(p['codigo_sku'], '—'))),
+                    DataCell(SizedBox(
+                      width: 140,
+                      child: Text(categoriaDe(p), maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                    )),
+                    DataCell(Text(soles(p['precio']))),
+                    DataCell(Text(
+                      numero(p['stock']).toString(),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: bajo(p) ? _rojo : _negro,
+                      ),
+                    )),
+                    DataCell(Text(numero(p['stock_minimo']).toString())),
+                    DataCell(Text(
+                      activo(p) ? (bajo(p) ? 'Stock bajo' : 'Activo') : 'Inactivo',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: !activo(p) ? _gris : bajo(p) ? _rojo :
+                            const Color(0xFF15803D),
+                      ),
+                    )),
+                    DataCell(widget.puedeEditar
+                        ? PopupMenuButton<String>(
+                            tooltip: 'Gestionar producto',
+                            icon: const Icon(Icons.more_vert),
+                            onSelected: (opcion) {
+                              if (opcion == 'editar') formulario(p);
+                              if (opcion == 'eliminar') borrar(p);
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'editar',
+                                child: Text('Editar producto')),
+                              PopupMenuItem(value: 'eliminar',
+                                child: Text('Eliminar o desactivar')),
+                            ],
+                          )
+                        : const SizedBox.shrink()),
+                  ]),
+                DataRow(cells: [
+                  DataCell(Text('TOTAL MOSTRADO', style: titulo)),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
+                  DataCell(Text(totalVisible.toString(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900, color: _rojo, fontSize: 17,
+                    ),
+                  )),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
+                ]),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 15),
+            child: Text(
+              'Unidades de los ${filtrados.length} productos mostrados: $totalVisible. '
+              'Si muestras todos, se incluyen los inactivos.',
+              style: const TextStyle(fontSize: 12, color: _gris),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
   Widget tarjeta(Map<String, dynamic> p) {
     return Card(
       elevation: 0,
@@ -659,6 +789,9 @@ class _ProductosCrudPageState extends State<ProductosCrudPage> {
     final filtrados = visibles;
     final activos = productos.where(activo).length;
     final alertas = productos.where(bajo).length;
+    final unidadesDisponibles = productos
+        .where(activo)
+        .fold<int>(0, (suma, p) => suma + numero(p['stock']));
     return RefreshIndicator(
       onRefresh: cargar,
       child: ListView(
@@ -696,8 +829,10 @@ class _ProductosCrudPageState extends State<ProductosCrudPage> {
                   style: TextStyle(color: _gris)),
             ),
           Wrap(spacing: 11, runSpacing: 11, children: [
-            contador('Total', productos.length, Icons.inventory_2_outlined,
-                const Color(0xFF2563EB)),
+            contador('Productos registrados', productos.length,
+                Icons.inventory_2_outlined, const Color(0xFF2563EB)),
+            contador('Unidades disponibles', unidadesDisponibles,
+                Icons.widgets_outlined, const Color(0xFF7C3AED)),
             contador('Activos', activos, Icons.check_circle_outline,
                 const Color(0xFF16A34A)),
             contador('Stock bajo', alertas, Icons.warning_amber_outlined,
@@ -765,6 +900,32 @@ class _ProductosCrudPageState extends State<ProductosCrudPage> {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          if (widget.puedeEditar)
+            Wrap(
+              spacing: 9,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Visualización:', style: TextStyle(
+                  fontWeight: FontWeight.w700, color: _negro,
+                )),
+                ChoiceChip(
+                  label: const Text('Tabla de inventario'),
+                  avatar: const Icon(Icons.table_rows_outlined, size: 18),
+                  selected: vistaTabla,
+                  selectedColor: const Color(0xFFFEE2E2),
+                  onSelected: (_) => setState(() => vistaTabla = true),
+                ),
+                ChoiceChip(
+                  label: const Text('Tarjetas'),
+                  avatar: const Icon(Icons.grid_view_outlined, size: 18),
+                  selected: !vistaTabla,
+                  selectedColor: const Color(0xFFFEE2E2),
+                  onSelected: (_) => setState(() => vistaTabla = false),
+                ),
+              ],
+            ),
           const SizedBox(height: 17),
           if (cargando)
             const Center(
@@ -790,6 +951,8 @@ class _ProductosCrudPageState extends State<ProductosCrudPage> {
               padding: EdgeInsets.all(30),
               child: Text('No se encontraron productos.'),
             ))
+          else if (widget.puedeEditar && vistaTabla)
+            tablaProductos(filtrados)
           else
             LayoutBuilder(builder: (context, box) {
               final columns =
