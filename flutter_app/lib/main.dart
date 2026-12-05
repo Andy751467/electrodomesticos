@@ -72,10 +72,12 @@ class ApiService {
     defaultValue: 'http://localhost/electrohogar_profesor/api',
   );
 
-  // En el emulador Android 10.0.2.2 apunta a la PC.
-  // En un telefono real se debe configurar la IP local de la PC.
-  static const String _androidDefault =
-      'http://10.0.2.2/electrohogar_profesor/api';
+  // El instalador por Wi-Fi puede definir la URL de XAMPP en el APK.
+  // Sin ese valor se conserva el valor usual del emulador Android.
+  static const String _androidDefault = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'http://10.0.2.2/electrohogar_profesor/api',
+  );
 
   String _serverUrl = kIsWeb ? _webUrl : _androidDefault;
   String get baseUrl => _serverUrl;
@@ -84,7 +86,21 @@ class ApiService {
     if (kIsWeb) return;
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString('electrohogar_server_url');
-    if (saved != null && saved.isNotEmpty) _serverUrl = saved;
+    if (saved == null || saved.isEmpty) return;
+    final hostGuardado = Uri.tryParse(saved)?.host.toLowerCase();
+    // Quien ya usaba ADB reverse conserva una URL de localhost.
+    // En una compilacion LAN, migrarla automaticamente a la URL Wi-Fi.
+    final hostNuevo = Uri.tryParse(_androidDefault)?.host.toLowerCase();
+    final servidorAnteriorPorUsb = hostGuardado == '127.0.0.1' ||
+        hostGuardado == 'localhost' || hostGuardado == '10.0.2.2';
+    final servidorLan = hostNuevo != '10.0.2.2' &&
+        hostNuevo != 'localhost' && hostNuevo != '127.0.0.1';
+    if (servidorAnteriorPorUsb && servidorLan) {
+      _serverUrl = _androidDefault;
+      await prefs.setString('electrohogar_server_url', _serverUrl);
+    } else {
+      _serverUrl = saved;
+    }
   }
 
   Future<void> changeServerUrl(String rawUrl) async {
